@@ -92,7 +92,9 @@ class Dynamics(nn.Module):
   ) -> tuple[torch.Tensor, torch.Tensor]:
     state_norm = self.state_normalizer(rep_state)
     action_norm = self.action_normalizer(self.proc(action))
-    prediction = self.mlp(torch.cat([state_norm, action_norm, sim_ctx], dim=-1))
+    x = torch.cat([state_norm, action_norm, sim_ctx], dim=-1)
+    with torch.autocast("cuda", torch.bfloat16, enabled=x.is_cuda):
+      prediction = self.mlp(x).float()
     return self._apply_prediction(aux_state, rep_state, prediction, self.dt)
 
   def normalizers(self) -> list[_CudaGraphNormalization]:
@@ -111,9 +113,9 @@ class MultiEncoderAE(nn.Module):
 
   Obs TensorDict layout:
     ``obs_td["history"]``            — last ``history_length`` obs frames
-                                       (sensor or rep_state), (B, H, obs_dim),
-                                       newest last; flattened into the
-                                       decoder input
+                                       (sensor, or rep_state and last action),
+                                       (B, H, obs_dim), newest last; flattened
+                                       into the decoder input
     ``obs_td[f"goal_{task.name}"]``  — full-batch goal per task; only the
                                        task's slot range is read
   """

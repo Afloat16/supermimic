@@ -84,7 +84,6 @@ class SuperMimicViewerMixin:
     self.step_in_rollout = 0
     self.curr_pred_rep_state = None
     self.curr_wm_aux = None
-    self.last_actions: torch.Tensor | None = None
 
     # For per-body tracking: map entity-local body indexes to MuJoCo body IDs
     if isinstance(self.representation, MaxCoordRepresentation):
@@ -97,7 +96,6 @@ class SuperMimicViewerMixin:
     self.step_in_rollout = 0
     self.curr_pred_rep_state = None
     self.curr_wm_aux = None
-    self.last_actions = None
 
   def set_task(self, name: str) -> None:
     """Switch the active task. Reroutes the actor through that task's encoder."""
@@ -231,24 +229,15 @@ class SuperMimicViewerMixin:
           self.curr_wm_aux = self.representation.extract_aux_state(curr_gt_states)
           self.curr_pred_rep_state = self.representation.represent(curr_gt_states)
           self.sim_ctx = self.sim_context.read(self.env.unwrapped)
+          self.last_actions = self.env.unwrapped.action_manager.action.clone()
           self._gt_history = None
           self._wm_history = None
-
-        if self.last_actions is None:
-          self.last_actions = torch.zeros(
-            (1, self.dynamics.num_actions), device=curr_gt_states.device
-          )
 
         # Actor step on ground-truth obs.
         gt_aux = self.representation.extract_aux_state(curr_gt_states)
         actor_goal = self._build_actor_goal(curr_goals, gt_aux)
         gt_rep_state = self.representation.represent(curr_gt_states)
-        proprio = self.representation.actor_obs_mode == "proprio"
-        sensor = self.representation.compute_actor_sensor(
-          gt_rep_state,
-          self.sim_ctx,
-          sim_actor_obs=obs["actor"] if proprio else None,
-        )
+        sensor = self.representation.compute_actor_sensor(gt_rep_state, obs["actor"])
         self._gt_history = self._advance_history(self._gt_history, sensor)
         actor_obs = build_actor_obs_td(
           {self.current_task: actor_goal}, self._gt_history
@@ -269,12 +258,11 @@ class SuperMimicViewerMixin:
 
         # Closed-loop actor step on the WM-predicted state.
         wm_actor_goal = self._build_actor_goal(wm_goal, self.curr_wm_aux)
-        wm_sensor = self.representation.compute_actor_sensor(
+        wm_sensor = self.representation.synth_actor_sensor(
           self.curr_pred_rep_state,
+          self.representation.joint_state(self.curr_pred_rep_state),
+          self.last_actions,
           self.sim_ctx,
-          aux_state=self.curr_wm_aux,
-          joint_state=self.representation.joint_state(self.curr_pred_rep_state),
-          last_action=self.last_actions,
         )
         self._wm_history = self._advance_history(self._wm_history, wm_sensor)
         wm_actor_obs = build_actor_obs_td(
@@ -326,7 +314,6 @@ class SuperMimicViewerMixin:
         if dones.any() or self.step_in_rollout >= self.num_steps_rollout:
           self.step_in_rollout = 0
           self.curr_wm_aux = None
-          self.last_actions = None
       return True
     except Exception as exc:
       self._last_error = f"{type(exc).__name__}: {exc}"

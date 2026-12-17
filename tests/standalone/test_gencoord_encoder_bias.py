@@ -50,10 +50,11 @@ def test_gencoord_sensor_includes_the_real_encoder_bias_and_keeps_gradients():
   rep.bind(env, ctx)
   joints = torch.tensor([[3.0, 5.0, 7.0, 9.0]], requires_grad=True)
   obs = rep.compute_wm_obs(
-    torch.zeros(1, 14), torch.zeros(1, 7), joints, torch.tensor([[0.5, -0.5]])
+    torch.zeros(1, 14), joints, torch.tensor([[0.25, -0.25]]), torch.tensor([[0.5, -0.5]])
   )
   torch.testing.assert_close(obs[:, 6:8], torch.tensor([[2.05, 2.95]]))
   torch.testing.assert_close(obs[:, 8:10], joints[:, 2:])
+  torch.testing.assert_close(obs[:, 10:], torch.tensor([[0.25, -0.25]]))
   obs.sum().backward()
   torch.testing.assert_close(joints.grad, torch.ones_like(joints))
 
@@ -62,8 +63,8 @@ def test_no_bias_context_preserves_the_unbiased_sensor():
   rep = representation()
   obs = rep.compute_wm_obs(
     torch.zeros(1, 14),
-    torch.zeros(1, 7),
     torch.tensor([[3.0, 5.0, 7.0, 9.0]]),
+    torch.empty(1, 0),
     torch.zeros(1, 0),
   )
   torch.testing.assert_close(obs[:, 6:], torch.tensor([[2.0, 3.0, 7.0, 9.0]]))
