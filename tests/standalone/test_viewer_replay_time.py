@@ -35,6 +35,8 @@ def test_world_model_and_simulator_use_the_same_replay_command_frame():
     def compute_actor_sensor(self, *args, **kwargs):
       return torch.zeros(1, 2)
 
+    synth_actor_sensor = compute_actor_sensor
+
     def compute_wm_goal(self, *args):
       return torch.zeros(1, 2), torch.zeros(1, 2)
 

@@ -7,7 +7,6 @@ from supermimic.representations import (
   MaxCoordRepresentation,
   create_representation,
 )
-from tests.conftest import identity_aux
 
 # ---------------------------------------------------------------------------
 # create_representation factory
@@ -184,29 +183,20 @@ class TestGenCoordAccelPrediction:
 
 
 class TestGenCoordComputeWmObs:
-  def test_output_shape(self):
-    rep = GenCoordRepresentation(NUM_JOINTS, torch.zeros(NUM_JOINTS))
-    aux_state = identity_aux(4)
-    rep_state = torch.randn(4, rep.rep_state_dim)
-    sim_ctx = torch.zeros(4, 0)
-
-    obs = rep.compute_wm_obs(rep_state, aux_state, rep.joint_state(rep_state), sim_ctx)
-
-    assert obs.shape == (4, rep.proprio_obs_dim(0))
-    # 3 (proj_grav) + 3 (base_ang_vel) + N + N
-    assert rep.proprio_obs_dim(0) == 6 + 2 * NUM_JOINTS
-
-  def test_joint_pos_rel_subtracts_default(self):
+  def test_layout(self):
     default = torch.linspace(0.1, 0.5, NUM_JOINTS)
     rep = GenCoordRepresentation(NUM_JOINTS, default)
-    aux_state = identity_aux(2)
+    action = torch.randn(2, NUM_JOINTS)
     rep_state = torch.zeros(2, rep.rep_state_dim)
     qj = torch.linspace(0.2, 0.7, NUM_JOINTS).expand(2, -1)
     rep_state[:, 10 : 10 + NUM_JOINTS] = qj
     sim_ctx = torch.zeros(2, 0)
 
-    obs = rep.compute_wm_obs(rep_state, aux_state, rep.joint_state(rep_state), sim_ctx)
+    obs = rep.compute_wm_obs(rep_state, rep.joint_state(rep_state), action, sim_ctx)
 
+    assert obs.shape == (2, rep.proprio_obs_dim(NUM_JOINTS))
+    # 3 (proj_grav) + 3 (base_ang_vel) + N + N
+    assert rep.proprio_obs_dim(0) == 6 + 2 * NUM_JOINTS
     # joint_pos_rel starts after proj_grav(3) + base_ang_vel(3) = 6
     jp_rel = obs[:, 6 : 6 + NUM_JOINTS]
     assert torch.allclose(jp_rel, qj - default, atol=1e-6)
