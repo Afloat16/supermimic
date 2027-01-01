@@ -224,11 +224,7 @@ def _export_motion(
   onnx_path = _export_motion_graph(wrapper, path, filename)
   metadata = _tracking_metadata(env, run_name)
   actor_terms = list(metadata["observation_names"])
-  actor_goal_names = [
-    n
-    for n in env.observation_manager.active_terms["goal"]
-    if n != "motion_anchor_pos_b"
-  ]
+  actor_goal_names = list(env.observation_manager.active_terms["goal"])
   metadata["observation_names"] = actor_terms + actor_goal_names
   metadata["observation_history_lengths"] = [actor.history_length] * len(
     actor_terms

@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-import types
-from typing import Any, Union, get_args, get_origin, get_type_hints
+from typing import Any, get_origin, get_type_hints
 
 from supermimic.runners.supermimic_runner import SuperMimicRunnerCfg
 
@@ -12,10 +11,9 @@ from supermimic.runners.supermimic_runner import SuperMimicRunnerCfg
 def load_runner_cfg(run_config: dict[str, Any]) -> SuperMimicRunnerCfg:
   """Reconstruct ``SuperMimicRunnerCfg`` from ``run_config["runner_cfg"]``.
 
-  JSON round-tripping turns tuples into lists and erases the ``policy`` union's
-  variant; both are recovered structurally. Unknown keys are ignored and missing
-  fields take today's default with a warning, so runs written by older configs
-  still load; a missing or empty ``runner_cfg`` raises.
+  JSON round-tripping turns tuples into lists; the type hints turn them back. Unknown
+  keys are ignored and missing fields take today's default with a warning, so runs
+  written by older configs still load; a missing or empty ``runner_cfg`` raises.
   """
   raw = run_config.get("runner_cfg")
   if not raw:
@@ -54,28 +52,9 @@ def _rebuild(cls: type, raw: dict[str, Any], defaulted: list[str], prefix: str) 
 
 
 def _coerce(hint: Any, value: Any, defaulted: list[str], prefix: str) -> Any:
-  origin = get_origin(hint)
-  if origin is tuple and isinstance(value, list):
+  if get_origin(hint) is tuple and isinstance(value, list):
     # Flat tuple fields only: a tuple nested inside another hint stays a list.
     return tuple(value)
-  is_union = origin is Union or origin is types.UnionType
-  candidates = get_args(hint) if is_union else (hint,)
-  variants = [c for c in candidates if _is_cfg_type(c)]
-  if variants and isinstance(value, dict):
-    return _rebuild(_pick_variant(variants, value), value, defaulted, prefix)
+  if dataclasses.is_dataclass(hint) and isinstance(value, dict):
+    return _rebuild(hint, value, defaulted, prefix)
   return value
-
-
-def _is_cfg_type(hint: Any) -> bool:
-  return isinstance(hint, type) and dataclasses.is_dataclass(hint)
-
-
-def _pick_variant(variants: list[type], raw: dict[str, Any]) -> type:
-  """Best field overlap with the serialized keys; ties go to the smallest
-  variant, which is the exact match when a subclass merely extends it."""
-
-  def score(variant: type) -> tuple[int, int]:
-    names = {f.name for f in dataclasses.fields(variant)}
-    return (len(names & raw.keys()), -len(names))
-
-  return max(variants, key=score)

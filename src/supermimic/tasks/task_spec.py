@@ -17,8 +17,6 @@ import torch
 from mjlab.utils.lab_api.math import quat_apply_inverse
 from tensordict import TensorDict
 
-from supermimic.representations import actor_goal_dim
-
 if TYPE_CHECKING:
   from mjlab.tasks.tracking.mdp.commands import MotionLoader
 
@@ -83,17 +81,13 @@ def build_actor_obs_td(
 
 
 def make_motion_task(representation: "StateRepresentation", num_goals: int) -> TaskSpec:
-  """Motion-tracking task: goal is the full motion target (actor side)."""
+  """Motion-tracking task: goal from ``StateRepresentation.compute_goal``."""
+  origin = "robot" if representation.actor_obs_mode == "rep_state" else "reference"
 
   def extract(motion, motion_times, aux_state):
-    _, actor_goal = representation.compute_wm_goal(motion, motion_times, aux_state)
-    return actor_goal
+    return representation.compute_goal(motion, motion_times, aux_state, origin)
 
-  return TaskSpec(
-    name="motion",
-    goal_dim=actor_goal_dim(num_goals),
-    extract_training_goal=extract,
-  )
+  return TaskSpec(name="motion", goal_dim=num_goals, extract_training_goal=extract)
 
 
 def make_velocity_task(

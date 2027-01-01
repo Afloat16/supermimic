@@ -7,10 +7,6 @@ from dataclasses import asdict
 
 import pytest
 
-from supermimic.learners.policy_learner import (
-  ActorCriticPolicyLearnerCfg,
-  BpttPolicyLearnerCfg,
-)
 from supermimic.runners.run_config import check_representation_matches, load_runner_cfg
 from supermimic.runners.supermimic_runner import SuperMimicRunnerCfg
 
@@ -20,17 +16,11 @@ def _serialized(cfg: SuperMimicRunnerCfg) -> dict:
   return json.loads(json.dumps(asdict(cfg)))
 
 
-@pytest.mark.parametrize(
-  "policy_cls", [ActorCriticPolicyLearnerCfg, BpttPolicyLearnerCfg]
-)
-def test_roundtrip_identity(policy_cls):
+def test_roundtrip_identity():
   # Non-default sizes: a rebuild that ignored the config would still match on
   # defaults; the tuple field doubles as the list-vs-tuple coercion check.
-  cfg = SuperMimicRunnerCfg(
-    dynamics_hidden_dims=(128, 128), latent_dim=64, policy=policy_cls()
-  )
+  cfg = SuperMimicRunnerCfg(dynamics_hidden_dims=(128, 128), latent_dim=64)
   rebuilt = load_runner_cfg({"runner_cfg": _serialized(cfg)})
-  assert type(rebuilt.policy) is policy_cls
   assert rebuilt == cfg
 
 

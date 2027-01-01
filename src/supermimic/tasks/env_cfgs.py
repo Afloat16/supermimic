@@ -15,9 +15,10 @@ from mjlab.utils.noise import UniformNoiseCfg as Unoise
 
 from supermimic.representations import (
   PROPRIO_NOISE_HALF_WIDTHS,
-  assemble_anchor_window,
   motion_anchor_window,
   motion_goal_window,
+  pos_in_frame,
+  rot6d_in_frame,
 )
 
 _DEFAULT_ASSET_CFG = SceneEntityCfg("robot")
@@ -76,34 +77,22 @@ def motion_command_window(
   return motion_goal_window(command.motion, command.time_steps)
 
 
-def _motion_anchor_rel(
-  env: ManagerBasedRlEnv, command_name: str
-) -> tuple[torch.Tensor, torch.Tensor]:
-  """Windowed motion anchor as ``(rel_pos, rel_ori)`` in the robot root frame.
-
-  ``env_origins`` is added so the motion anchor shares ``robot_anchor_pos_w``'s
-  world frame before the relative transform.
-  """
-  command = cast(MotionCommand, env.command_manager.get_term(command_name))
-  target_pos, target_quat = motion_anchor_window(command.motion, command.time_steps)
-  target_pos = target_pos + env.scene.env_origins[:, None, :]
-  return assemble_anchor_window(
-    command.robot_anchor_pos_w, command.robot_anchor_quat_w, target_pos, target_quat
-  )
-
-
-def motion_anchor_pos_b(
+def motion_anchor_pos_ref(
   env: ManagerBasedRlEnv, command_name: str = "motion"
 ) -> torch.Tensor:
-  """Windowed anchor translation relative to the robot root (world-model only)."""
-  return _motion_anchor_rel(env, command_name)[0]
+  """Windowed anchor position relative to the reference anchor at goal frame 0."""
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  pos, quat = motion_anchor_window(command.motion, command.time_steps)
+  return pos_in_frame(pos[:, 0], quat[:, 0], pos)
 
 
 def motion_anchor_ori_b(
   env: ManagerBasedRlEnv, command_name: str = "motion"
 ) -> torch.Tensor:
   """Windowed anchor orientation (rot6d) relative to the robot root."""
-  return _motion_anchor_rel(env, command_name)[1]
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  _, quat = motion_anchor_window(command.motion, command.time_steps)
+  return rot6d_in_frame(command.robot_anchor_quat_w, quat)
 
 
 # ---------------------------------------------------------------------------
@@ -142,23 +131,6 @@ def _sensor_actor_group() -> ObservationGroupCfg:
   )
 
 
-def _goal_obs_group() -> ObservationGroupCfg:
-  """Goal group, layout ``[command, rel_pos, rel_ori]`` matching wm_goal.
-
-  ``motion_anchor_pos_b`` (rel_pos) is world-model only; the deployed actor drops
-  it by name (see the exporter), so pos and ori stay separate terms.
-  """
-  return ObservationGroupCfg(
-    terms={
-      "command": ObservationTermCfg(func=motion_command_window),
-      "motion_anchor_pos_b": ObservationTermCfg(func=motion_anchor_pos_b),
-      "motion_anchor_ori_b": ObservationTermCfg(func=motion_anchor_ori_b),
-    },
-    concatenate_terms=True,
-    enable_corruption=False,
-  )
-
-
 def gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   """Create generalized-coordinate world model environment configuration based on G1 tracking."""
   cfg = unitree_g1_flat_tracking_env_cfg(play=play)
@@ -181,8 +153,16 @@ def gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     enable_corruption=False,
   )
 
-  # Add goal observation group
-  cfg.observations["goal"] = _goal_obs_group()
+  # The deployed actor's goal: StateRepresentation.compute_goal, reference origin.
+  cfg.observations["goal"] = ObservationGroupCfg(
+    terms={
+      "command": ObservationTermCfg(func=motion_command_window),
+      "motion_anchor_pos_ref": ObservationTermCfg(func=motion_anchor_pos_ref),
+      "motion_anchor_ori_b": ObservationTermCfg(func=motion_anchor_ori_b),
+    },
+    concatenate_terms=True,
+    enable_corruption=False,
+  )
 
   cfg.events = {
     name: term
@@ -203,8 +183,8 @@ def gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 def maxcoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   """Create maximal-coordinate world model environment configuration.
 
-  Extends the base gencoord_env_cfg by replacing the full_state and goal
-  observation groups with per-body maximal coordinate versions.
+  Extends the base gencoord_env_cfg by replacing the full_state observation group
+  with its per-body maximal coordinate version.
   """
   cfg = gencoord_env_cfg(play=play)
 
@@ -232,7 +212,5 @@ def maxcoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     concatenate_terms=True,
     enable_corruption=False,
   )
-
-  cfg.observations["goal"] = _goal_obs_group()
 
   return cfg

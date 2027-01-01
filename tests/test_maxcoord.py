@@ -9,9 +9,11 @@ from mjlab.utils.lab_api.math import (
   matrix_from_quat,
   quat_apply,
   quat_error_magnitude,
+  quat_mul,
 )
 
 from supermimic.representations import MaxCoordRepresentation
+from supermimic.tasks.env_cfgs import maxcoord_env_cfg
 from supermimic.utils.helpers import (
   quat_to_rot6d,
   rot6d_to_matrix,
@@ -333,20 +335,26 @@ class TestRotationErrorMagnitude:
 
 
 class TestReanchorTargets:
-  def test_identity_when_pred_root_matches_target(self):
-    """pred_root == target body 0 ⇒ re-anchoring is a no-op."""
+  def test_reanchor_follows_predicted_root(self):
+    """Matching root is a no-op; a yaw-turned root rotates the target velocities."""
     torch.manual_seed(7)
     B = NUM_BODIES
     target_pos = torch.randn(4, B, 3)
     target_quat = torch.randn(4, B, 4)
     target_quat = target_quat / target_quat.norm(dim=-1, keepdim=True)
+    vel = torch.randn(4, B, 3)
+    root = torch.cat([target_pos[:, 0], target_quat[:, 0]], dim=-1)
 
-    tgt_pos, tgt_mat = _reanchor_targets(
-      target_pos, target_quat, target_pos[:, 0], target_quat[:, 0]
-    )
+    tgt_pos, tgt_mat, *_ = _reanchor_targets(target_pos, target_quat, vel, vel, root)
 
     assert torch.allclose(tgt_pos, target_pos, atol=1e-5)
     assert torch.allclose(tgt_mat, matrix_from_quat(target_quat), atol=1e-5)
+
+    turn = torch.tensor([0.6, 0.0, 0.0, 0.8]).expand(4, B, 4)
+    root[:, 3:] = quat_mul(turn[:, 0], target_quat[:, 0])
+    *_, lin_vel, ang_vel = _reanchor_targets(target_pos, target_quat, vel, vel, root)
+    assert torch.allclose(lin_vel, quat_apply(turn, vel), atol=1e-5)
+    assert torch.allclose(ang_vel, quat_apply(turn, vel), atol=1e-5)
 
 
 class TestReconstructFull:
@@ -576,17 +584,15 @@ class TestEndToEndRewardGradient:
 
     next_aux, next_rep = rep.apply_prediction(aux, rep_state, pred, dt=0.02)
     reward = tracking_reward(
+      maxcoord_env_cfg().rewards,
+      torch.tensor([[-1.0, 1.0]]).expand(29, 2),
+      0.02,
       next_aux,
-      *world_frame_bodies(next_aux, next_rep, B),
+      world_frame_bodies(next_aux, next_rep, B),
+      (torch.randn(4, B, 3), target_quat, torch.randn(4, B, 3), torch.randn(4, B, 3)),
       torch.zeros(4, 58),
       action,
       last_action,
-      torch.randn(4, B, 3),
-      target_quat,
-      torch.randn(4, B, 3),
-      torch.randn(4, B, 3),
-      torch.tensor([[-1.0, 1.0]]).expand(29, 2),
-      dt=0.02,
     )
     reward.sum().backward()
 
@@ -607,22 +613,17 @@ class TestEndToEndRewardGradient:
 
     next_aux, next_rep = rep.apply_prediction(aux, rep_state, pred, dt=0.02)
     next_full = rep.reconstruct_full_state(next_aux, next_rep).detach()
-    target_pos, target_quat, target_lin_vel, target_ang_vel = decompose_maxcoord_state(
-      next_full, B
-    )
 
     reward = tracking_reward(
+      maxcoord_env_cfg().rewards,
+      torch.tensor([[-1.0, 1.0]]).expand(29, 2),
+      0.02,
       next_aux,
-      *world_frame_bodies(next_aux, next_rep, B),
+      world_frame_bodies(next_aux, next_rep, B),
+      decompose_maxcoord_state(next_full, B),
       torch.zeros(4, 58),
       torch.zeros(4, 29),
       torch.zeros(4, 29),
-      target_pos,
-      target_quat,
-      target_lin_vel,
-      target_ang_vel,
-      torch.tensor([[-1.0, 1.0]]).expand(29, 2),
-      dt=0.02,
     )
     reward.sum().backward()
 

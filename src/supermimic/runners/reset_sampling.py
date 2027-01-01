@@ -97,7 +97,7 @@ class ReturnSampler:
 
   def _returns(self) -> torch.Tensor:
     """Discounted return of every buffered step, computed backwards like
-    gae_returns with lambda 1. Where an episode ends, and at the buffer's last step,
+    compute_returns. Where an episode ends, and at the buffer's last step,
     the return continues from the value of the state after the step: none after a
     fall; the mean of V after the clip's last frame, whose successor has no bin on
     the timeline; V at the next frame's bin after a time-out or the buffer's end."""

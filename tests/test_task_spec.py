@@ -161,7 +161,6 @@ class TestResolveTaskSpecs:
     specs = resolve_task_specs(TasksCfg(), rep, num_goals=87)
     names = [s.name for s in specs]
     assert names == ["motion", "velocity"]
-    # motion goal_dim = num_goals - rel_pos_dim (3 * NUM_GOAL_FRAMES = 30) = 57
-    assert specs[0].goal_dim == 57
+    assert specs[0].goal_dim == 87
     assert specs[1].goal_dim == 3
     assert specs[1].raw_goal_dim == 3
